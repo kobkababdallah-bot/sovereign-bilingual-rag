@@ -3,10 +3,31 @@
 import math
 from pathlib import Path
 
-from rag.embeddings import LocalHashEmbedder
+from rag.embeddings import LocalHashEmbedder, get_default_embedder
 from rag.ingest import ingest_document
 from rag.retrieval import HybridRetriever, reciprocal_rank_fusion
 from rag.store import InMemoryHybridStore
+
+
+def test_default_embedder_produces_unit_l2_vectors():
+    embedder = get_default_embedder()
+    assert embedder.name == "intfloat/multilingual-e5-small"
+    assert embedder.dim == 384
+    assert embedder.query_prefix == "query: "
+    assert embedder.passage_prefix == "passage: "
+
+    passage_vecs = embedder.embed_passages(
+        [
+            "The Controller shall notify the Competent Authority within 72 hours.",
+            "يحق لصاحب البيانات الشخصية طلب إتلاف بياناته المتوافرة لدى جهة التحكم.",
+        ]
+    )
+    query_vec = embedder.embed_query("متى يجب إشعار الجهة المختصة عند تسرب البيانات؟")
+
+    for vec in [*passage_vecs, query_vec]:
+        assert len(vec) == 384
+        l2_norm = math.sqrt(sum(v * v for v in vec))
+        assert math.isclose(l2_norm, 1.0, rel_tol=1e-5, abs_tol=1e-5)
 
 
 def test_local_hash_embedder_produces_unit_l2_vectors():

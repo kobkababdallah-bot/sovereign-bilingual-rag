@@ -6,11 +6,12 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from eval.run_eval import evaluate_dataset, ingest_corpus_directory, load_eval_items
+from rag.embeddings import LocalHashEmbedder
 from rag.pipeline import SovereignRAGPipeline
 
 
 def test_fastapi_health_ingest_and_chat_flow():
-    pipeline = SovereignRAGPipeline()
+    pipeline = SovereignRAGPipeline(embedder=LocalHashEmbedder())
     client = TestClient(create_app(pipeline=pipeline))
 
     health = client.get("/health")
@@ -50,7 +51,7 @@ def test_fastapi_health_ingest_and_chat_flow():
 
 
 def test_eval_runner_executes_cleanly_on_seed_dataset():
-    pipeline = SovereignRAGPipeline()
+    pipeline = SovereignRAGPipeline(embedder=LocalHashEmbedder())
     ingested = ingest_corpus_directory(pipeline, Path("tests/fixtures"))
     assert "seed_telecom_en" in ingested
     assert "seed_telecom_ar" in ingested

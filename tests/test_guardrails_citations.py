@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from rag.citations import validate_and_build_citations
+from rag.embeddings import LocalHashEmbedder
 from rag.guardrails import detect_prompt_injection, inspect_user_input, redact_pii
 from rag.pipeline import SovereignRAGPipeline
 
@@ -28,7 +29,7 @@ def test_pii_redaction_covers_ksa_and_general_identifiers():
 
 
 def test_citation_validator_rejects_fabricated_chunk_ids():
-    pipeline = SovereignRAGPipeline()
+    pipeline = SovereignRAGPipeline(embedder=LocalHashEmbedder())
     pipeline.ingest_path(Path("tests/fixtures/seed_telecom_en.txt"))
     retrieved = pipeline.retriever.retrieve("billing dispute 60 days", top_k=3)
     real_id = retrieved[0].chunk.chunk_id
@@ -43,7 +44,7 @@ def test_citation_validator_rejects_fabricated_chunk_ids():
 
 
 def test_pipeline_refuses_unanswerable_and_blocks_injection():
-    pipeline = SovereignRAGPipeline()
+    pipeline = SovereignRAGPipeline(embedder=LocalHashEmbedder())
     pipeline.ingest_path(Path("tests/fixtures/seed_telecom_en.txt"))
     pipeline.ingest_path(Path("tests/fixtures/seed_telecom_ar.txt"))
 

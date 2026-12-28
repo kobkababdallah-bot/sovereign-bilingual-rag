@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from rag.embeddings import create_embedder
 from rag.guardrails import redact_pii
 from rag.pipeline import SovereignRAGPipeline
 from rag.retrieval import RetrievalMode
@@ -305,13 +306,14 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path, default=Path("corpus/raw"))
     parser.add_argument("--dataset", type=Path, default=Path("eval/dev40.jsonl"))
     parser.add_argument("--mode", choices=("hybrid", "dense", "keyword"), default="hybrid")
+    parser.add_argument("--embedder", type=str, default="hash")
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--chunk-size", type=int, default=450)
     parser.add_argument("--overlap", type=int, default=80)
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
-    pipeline = SovereignRAGPipeline()
+    pipeline = SovereignRAGPipeline(embedder=create_embedder(args.embedder))
     ingested = ingest_corpus_directory(
         pipeline, args.corpus, chunk_size=args.chunk_size, overlap=args.overlap
     )

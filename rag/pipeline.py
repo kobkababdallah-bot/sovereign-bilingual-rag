@@ -8,7 +8,7 @@ from typing import Protocol
 
 from rag.arabic import detect_language, tokenize_content_terms
 from rag.citations import validate_and_build_citations
-from rag.embeddings import Embedder, LocalHashEmbedder
+from rag.embeddings import Embedder, get_default_embedder
 from rag.guardrails import inspect_model_output, inspect_user_input
 from rag.ingest import ingest_document
 from rag.models import ExtractionQualityReport, RagResult, RetrievedItem
@@ -73,7 +73,7 @@ class SovereignRAGPipeline:
         min_keyword_score: float = 0.40,
         rrf_k: int = 60,
     ) -> None:
-        self.embedder: Embedder = embedder or LocalHashEmbedder(dim=384)
+        self.embedder: Embedder = embedder or get_default_embedder()
         self.store: HybridStore = store or InMemoryHybridStore()
         self.retriever = HybridRetriever(self.store, self.embedder, rrf_k=rrf_k)
         self.synthesizer: AnswerSynthesizer = synthesizer or ExtractiveGroundedSynthesizer()
@@ -90,7 +90,7 @@ class SovereignRAGPipeline:
         chunks, reports = ingest_document(path, doc_id=doc_id, chunk_size=chunk_size, overlap=overlap)
         if not chunks:
             return 0, reports
-        vectors = self.embedder.embed([c.normalized_text or c.text for c in chunks])
+        vectors = self.embedder.embed_passages([c.text for c in chunks])
         inserted = self.store.upsert(chunks, vectors)
         return inserted, reports
 

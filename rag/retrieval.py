@@ -73,7 +73,7 @@ class HybridRetriever:
         pool_k = max(candidate_k, top_k)
 
         if mode == "dense":
-            q_vec = self._embedder.embed([query])[0]
+            q_vec = self._embedder.embed_query(query)
             dense = self._store.search_dense(q_vec, top_k=top_k)
             return [
                 RetrievedItem(
@@ -101,7 +101,7 @@ class HybridRetriever:
                 for rank, (chunk, score) in enumerate(kw, start=1)
             ]
 
-        q_vec = self._embedder.embed([query])[0]
+        q_vec = self._embedder.embed_query(query)
         dense = self._store.search_dense(q_vec, top_k=pool_k)
         kw = self._store.search_keyword(query, top_k=pool_k)
         return reciprocal_rank_fusion(dense, kw, rrf_k=self._rrf_k, top_k=top_k)

@@ -15,13 +15,13 @@ from app.schemas import (
     IngestResponse,
     RetrievedItemSchema,
 )
-from rag.embeddings import LocalHashEmbedder
+from rag.embeddings import get_default_embedder
 from rag.pipeline import SovereignRAGPipeline
 from rag.store import InMemoryHybridStore, PgVectorStore
 
 
 def _build_default_pipeline() -> SovereignRAGPipeline:
-    embedder = LocalHashEmbedder(dim=384)
+    embedder = get_default_embedder()
     dsn = os.getenv("DATABASE_URL")
     if dsn:
         store = PgVectorStore(dsn=dsn, embedding_dim=embedder.dim)
