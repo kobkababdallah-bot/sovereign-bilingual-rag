@@ -1,0 +1,16 @@
+Telecom Subscriber Service & Operations Reference (Scaffold Seed Fixture)
+
+1. Billing Disputes and Invoice Review
+Subscribers may submit a billing dispute within 60 calendar days of the invoice issuance date through official customer care channels. Standard billing investigations are resolved within 5 business days. Undisputed portions of the invoice remain payable on the original due date to avoid service suspension.
+
+2. eSIM Activation and SIM Replacement
+Postpaid and prepaid subscribers with verified identity documents can activate an eSIM profile digitally through the operator mobile application. Physical SIM replacement requires identity verification and automatically deactivates the lost or damaged SIM card upon issuance.
+
+3. International Roaming Spend Controls
+Default international roaming data spend caps are set to prevent unexpected bill shock. Subscribers receive automated SMS usage alerts at 80 percent and 100 percent of their active roaming data bundle threshold. Roaming data access pauses automatically once the spend limit is reached unless the subscriber explicitly opts in to continue.
+
+4. Mobile Number Portability (MNP)
+Subscribers may transfer their mobile number to another licensed telecom provider without changing the number, provided the line is active and identity ownership matches. Porting requests are completed within 1 business day once validation succeeds, and subscribers should not cancel the old line prior to transfer completion.
+
+5. Complaint Escalation and Service Level Targets
+Technical outage tickets for residential fiber and mobile voice services carry a first-response target of 4 hours and a standard resolution target of 48 hours. If a subscriber complaint remains unresolved after 5 business days, the subscriber may escalate the ticket reference number to the telecom regulator portal.

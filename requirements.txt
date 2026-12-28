@@ -1,5 +1,13 @@
-fastapi
-uvicorn
-pydantic
-pypdf
-# production extras (optional): langgraph, sentence-transformers, psycopg[binary]
+# Core lightweight dependencies (zero external APIs, no heavy ML weights)
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pypdf>=5.0.0,<6.0.0
+psycopg[binary]>=3.2.0,<4.0.0
+pgvector>=0.3.6,<1.0.0
+httpx>=0.27.0,<1.0.0
+pytest>=8.3.0,<9.0.0
+
+# Optional Week 1 Day 2 neural embedding benchmark dependencies (install separately when ready):
+# sentence-transformers>=3.2.0
+# torch>=2.4.0
