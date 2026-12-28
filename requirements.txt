@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+pydantic
+pypdf
+# production extras (optional): langgraph, sentence-transformers, psycopg[binary]

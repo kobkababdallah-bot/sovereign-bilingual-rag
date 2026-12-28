@@ -1,0 +1,3 @@
+{"q": "What does the fiber plan include?", "lang": "en", "expect_doc": "telecom-en"}
+{"q": "ماذا تشمل باقة الألياف الضوئية؟", "lang": "ar", "expect_doc": "telecom-ar"}
+{"q": "What is the capital of Mars colony?", "lang": "en", "expect_doc": null}
