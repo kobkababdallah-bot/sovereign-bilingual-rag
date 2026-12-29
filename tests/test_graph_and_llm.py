@@ -110,3 +110,19 @@ def test_local_llama_synthesizer_validates_citations_and_handles_insufficient():
     res_ref = pipe_refuse.answer("How many calendar days to submit a billing dispute?")
     assert res_ref.refused is True
     assert res_ref.citations == ()
+
+
+def test_streamlit_app_compiles_and_exposes_day3_metrics_and_examples():
+    import ast
+
+    source = Path("streamlit_app.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assert tree is not None
+    assert "SovereignRAGGraph" in source
+    assert "0.5667" in source
+    assert "0.5833" in source
+    assert "qwen2.5-0.5b" in source
+    assert "st.cache_resource" in source
+    assert Path(".streamlit/config.toml").exists()
+    assert Path("requirements-streamlit.txt").exists()
+    assert Path("packages.txt").exists()

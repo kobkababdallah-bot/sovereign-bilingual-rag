@@ -47,6 +47,25 @@ Or one-shot:
 ```
 Then open **`http://127.0.0.1:8000/`** (bilingual AR/EN chat UI) or **`http://127.0.0.1:8000/docs`** (Swagger API).
 
+**Option C — Streamlit Live Demo (Local or Free Cloud Hosting):**
+Run locally:
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
+```
+
+### Deploy Free on Streamlit Community Cloud (`share.streamlit.io`)
+1. Open **`https://share.streamlit.io`** and sign in with GitHub (`kobkababdallah-bot`).
+2. Click **Create app** -> **Yup, I have an app**.
+3. Fill in:
+   - **Repository:** `kobkababdallah-bot/sovereign-bilingual-rag`
+   - **Branch:** `main`
+   - **Main file path:** `streamlit_app.py`
+4. Click **Deploy!** (Streamlit Cloud installs `requirements.txt` -> `requirements-streamlit.txt` with CPU-only `torch==2.9.1+cpu` and `packages.txt` `libgomp1` automatically; **no API keys or secrets needed**).
+5. **First-run cold boot:** On first visit after deploy (or container wake), `streamlit_app.py` automatically downloads the 10 public `.gov.sa` docs, builds the `e5-small` 1,266-chunk cache, and fetches the Linux `llama.cpp` CPU binary + `Qwen2.5-0.5B-Instruct Q4_K_M` (`491 MB`), cached across sessions via `@st.cache_resource`.
+6. **Cloud RAM & Latency Tradeoffs (~2.7 GB free container):**
+   - `e5-small` (~600 MB) + `Qwen2.5-0.5B-Instruct Q4_K_M` (`491 MB` mmap, `-c 1536`) stays around **~1.4–1.6 GB peak RSS**, leaving safe headroom inside ~2.7 GB RAM (whereas `1.5B`/`3B` risk OOM kills on free tier).
+   - Cold-start setup takes ~2–4 min once per container; warm answers take ~6–12 s on shared CPU (`<0.5 s` for unanswerable/injection refusals). If `llama-server` hits memory pressure, the app automatically falls back to grounded extractive synthesis with validated citations instead of crashing.
+
 ### 3. Hardware & Docker Note
 - **Verified laptop hardware:** Intel Core i7-7500U (2C/4T), **3.87 GB total RAM** (`0.38–0.94 GB` free under Windows 11), CPU-only.
 - **Why `Qwen2.5-0.5B-Instruct Q4_K_M` (`491.4 MB`) on this laptop:** `Qwen2.5-3B Q4_K_M` (`~1.93 GB`) and `1.5B Q4_K_M` (`~1.12 GB`) plus `e5-small` (`~550 MB`) exceed available RAM on a 3.87 GB host. `0.5B Q4_K_M` runs at `~5–9 s` per cited answer on CPU. On >= 8 GB / >= 12 GB RAM hosts, run `python scripts/fetch_llm.py --model qwen2.5-1.5b` (or `qwen2.5-3b`).
