@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,8 @@ def discover_llama_server(bin_dir: Path = Path("bin/llama")) -> Path | None:
         return Path(env_bin)
     if not bin_dir.exists():
         return None
-    matches = list(bin_dir.rglob("llama-server.exe")) + list(bin_dir.rglob("llama-server"))
+    target = "llama-server.exe" if sys.platform.startswith("win") else "llama-server"
+    matches = [p for p in bin_dir.rglob(target) if p.is_file()]
     return matches[0] if matches else None
 
 
@@ -77,15 +79,15 @@ class LocalLlamaServerClient:
         self,
         server_bin: Path,
         model_path: Path,
-        ctx_size: int = 2048,
-        threads: int = 4,
+        ctx_size: int = 1536,
+        threads: int | None = None,
         max_tokens: int = 220,
         temperature: float = 0.1,
     ) -> None:
         self.server_bin = server_bin.resolve()
         self.model_path = model_path.resolve()
         self.ctx_size = ctx_size
-        self.threads = threads
+        self.threads = threads or min(4, max(1, os.cpu_count() or 2))
         self.max_tokens = max_tokens
         self.temperature = temperature
         self._port: int | None = None
@@ -110,11 +112,17 @@ class LocalLlamaServerClient:
             "-t", str(self.threads),
             "--log-disable",
         ]
+        env = os.environ.copy()
+        if not sys.platform.startswith("win"):
+            lib_dir = str(self.server_bin.parent)
+            prev_ld = env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = f"{lib_dir}:{prev_ld}" if prev_ld else lib_dir
         self._proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             cwd=str(self.server_bin.parent),
+            env=env,
         )
         base_url = f"http://127.0.0.1:{self._port}"
         deadline = time.perf_counter() + 60.0
@@ -224,7 +232,15 @@ class LocalLlamaSynthesizer:
         history: list[dict[str, str]] | None = None,
     ) -> tuple[str, list[str]]:
         messages = self._build_messages(query, retrieved, language, history=history)
-        result = self.client.chat(messages)
+        try:
+            result = self.client.chat(messages)
+        except Exception as exc:
+            # Graceful fallback to extractive synthesis if local llama-server OOMs or fails
+            self.last_telemetry = {"backend": "extractive_runtime_fallback", "error": str(exc)[:180]}
+            top = retrieved[:2]
+            cids = [item.chunk.chunk_id for item in top]
+            body = " ".join(f"[{item.chunk.chunk_id}] {item.chunk.text.strip()[:220]}" for item in top)
+            return body, cids
         text = str(result["content"]).strip()
         self.last_telemetry = {
             "backend": self.backend_name,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,18 @@ def build_index(
     embedder_spec: str = "e5-small",
     chunk_size: int = 450,
     overlap: int = 80,
+    force: bool = False,
+    progress_cb: Callable[[str], None] | None = None,
 ) -> Path:
+    def notify(msg: str) -> None:
+        print(msg, flush=True)
+        if progress_cb:
+            progress_cb(msg)
+
+    if not force and output_path.exists() and output_path.stat().st_size > 100_000:
+        notify(f"[OK] Using cached index: {output_path} ({output_path.stat().st_size / 1e6:.2f} MB)")
+        return output_path
+
     docs = sorted(
         p
         for p in corpus_dir.iterdir()
@@ -39,17 +51,17 @@ def build_index(
         c, _ = ingest_document(p, doc_id=p.stem.lower(), chunk_size=chunk_size, overlap=overlap)
         chunks.extend(c)
 
-    print(f"Prepared {len(chunks)} chunks from {len(docs)} documents.", flush=True)
+    notify(f"Prepared {len(chunks)} chunks from {len(docs)} documents. Encoding with {embedder_spec}...")
     embedder = create_embedder(embedder_spec, device="cpu")
     t0 = time.perf_counter()
     vectors = embedder.embed_passages([strip_regulatory_boilerplate(c.text) for c in chunks])
     elapsed = round(time.perf_counter() - t0, 2)
-    print(f"Encoded {len(chunks)} chunks with {embedder.name} in {elapsed}s.", flush=True)
+    notify(f"Encoded {len(chunks)} chunks with {embedder.name} in {elapsed}s.")
 
     store = InMemoryHybridStore()
     store.upsert(chunks, vectors)
     store.save(output_path, embedder_name=embedder.name)
-    print(f"Saved index cache to {output_path} ({output_path.stat().st_size / 1e6:.2f} MB).", flush=True)
+    notify(f"Saved index cache to {output_path} ({output_path.stat().st_size / 1e6:.2f} MB).")
     return output_path
 
 

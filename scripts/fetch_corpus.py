@@ -1,14 +1,17 @@
-"""Reproducible downloader for the public Saudi regulatory & telecom AR/EN corpus.
+"""Reproducible, idempotent downloader for the public Saudi regulatory & telecom AR/EN corpus.
 
-Downloads official public PDFs into corpus/raw/ (gitignored — PDFs are not redistributed
-in git), verifies %PDF header and page count via pypdf, and computes SHA-256 checksums
-for corpus/PROVENANCE.md.
+Downloads official public documents into corpus/raw/ (gitignored — files are not redistributed
+in git), verifies PDF headers / clean Arabic HTML statutory extraction, and computes SHA-256
+checksums for corpus/PROVENANCE.md.
 """
 
 from __future__ import annotations
 
 import hashlib
+import html
 import json
+import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +29,7 @@ class CorpusSource:
     source_url: str
     license_note: str
     why_included: str
+    file_format: str = "pdf"
 
 
 CORPUS_SOURCES: tuple[CorpusSource, ...] = (
@@ -46,6 +50,7 @@ CORPUS_SOURCES: tuple[CorpusSource, ...] = (
         source_url="https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/b7cfae89-828e-4994-b167-adaa00e37188/1",
         license_note="Official public Saudi legislation text (binding Arabic, BOE); SDAIA PDF failed pypdf CMap audit; not redistributed in git.",
         why_included="Binding Arabic statute; MSA and dialect questions target this text.",
+        file_format="boe_html",
     ),
     CorpusSource(
         doc_id="pdpl-ir-en",
@@ -126,7 +131,59 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def fetch_all(output_dir: Path = Path("corpus/raw")) -> list[dict[str, object]]:
+def _extract_boe_statute_text(raw_html: str) -> str:
+    body = re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", raw_html, flags=re.I)
+    body = re.sub(r"<(?:p|div|h1|h2|h3|h4|li|br|tr)[^>]*>", "\n", body, flags=re.I)
+    text = html.unescape(re.sub(r"<[^>]+>", " ", body))
+    lines = [re.sub(r"[ \t]+", " ", l).strip() for l in text.splitlines()]
+    lines = [l for l in lines if l]
+
+    start_idx = 0
+    for i, line in enumerate(lines):
+        if "المادة الأولى" in line:
+            start_idx = max(0, i - 2)
+            break
+
+    cut = len(lines)
+    stop_markers = (
+        "إرسال ملاحظة",
+        "حقل المادة مطلوب",
+        "data-val-required",
+        "طباعة النظام",
+        "مشاركة النظام",
+        "الأنظمة المرتبطة",
+        "تعديل النظام",
+        "حفظ كـ",
+    )
+    for i in range(start_idx, len(lines)):
+        if any(tok in lines[i] for tok in stop_markers):
+            cut = i
+            break
+
+    clean = [
+        l
+        for l in lines[start_idx:cut]
+        if "<" not in l and "data-val-" not in l and l not in ("نسخ رابط المادة", "نسخ", "طباعة", "تعديل", "بحث", "الإسم")
+    ]
+    header = "نظام حماية البيانات الشخصية (النص الرسمي — هيئة الخبراء بمجلس الوزراء)"
+    return "\n\n".join([header, *clean]) + "\n"
+
+
+def _build_ssl_context():
+    try:
+        import ssl
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return True
+
+
+def fetch_all(
+    output_dir: Path = Path("corpus/raw"),
+    force: bool = False,
+    progress_cb: Callable[[str], None] | None = None,
+) -> list[dict[str, object]]:
     output_dir.mkdir(parents=True, exist_ok=True)
     retrieved_at = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     headers = {
@@ -136,38 +193,54 @@ def fetch_all(output_dir: Path = Path("corpus/raw")) -> list[dict[str, object]]:
         )
     }
 
+    def notify(msg: str) -> None:
+        print(msg, flush=True)
+        if progress_cb:
+            progress_cb(msg)
+
+    verify_cfg = _build_ssl_context()
     records: list[dict[str, object]] = []
-    with httpx.Client(follow_redirects=True, timeout=60.0, headers=headers) as client:
-        for src in CORPUS_SOURCES:
-            dest = output_dir / f"{src.doc_id}.pdf"
+    with httpx.Client(follow_redirects=True, timeout=60.0, headers=headers, verify=verify_cfg) as client:
+        for idx, src in enumerate(CORPUS_SOURCES, start=1):
+            ext = "txt" if src.file_format == "boe_html" else "pdf"
+            dest = output_dir / f"{src.doc_id}.{ext}"
             rec: dict[str, object] = asdict(src)
             rec["retrieved_date"] = retrieved_at
             rec["local_path"] = str(dest)
+
+            if not force and dest.exists() and dest.stat().st_size > 1000:
+                content = dest.read_bytes()
+                pages = 1 if ext == "txt" else len(PdfReader(str(dest)).pages)
+                digest = sha256_bytes(content)
+                rec.update(status="cached", bytes=len(content), pages=pages, sha256=digest)
+                notify(f"[{idx}/{len(CORPUS_SOURCES)}] [CACHED] {src.doc_id} ({pages}p)")
+                records.append(rec)
+                continue
+
             try:
+                notify(f"[{idx}/{len(CORPUS_SOURCES)}] Downloading {src.doc_id} from {src.issuer}...")
                 resp = client.get(src.source_url)
                 resp.raise_for_status()
-                content = resp.content
-                if not content.startswith(b"%PDF-"):
-                    raise ValueError(
-                        f"Downloaded payload is not a PDF (content-type={resp.headers.get('content-type')})"
-                    )
-                dest.write_bytes(content)
+                if src.file_format == "boe_html":
+                    clean_text = _extract_boe_statute_text(resp.text)
+                    content = clean_text.encode("utf-8")
+                    dest.write_bytes(content)
+                    pages = 1
+                else:
+                    content = resp.content
+                    if not content.startswith(b"%PDF-"):
+                        raise ValueError(
+                            f"Downloaded payload is not a PDF (content-type={resp.headers.get('content-type')})"
+                        )
+                    dest.write_bytes(content)
+                    pages = len(PdfReader(str(dest)).pages)
+
                 digest = sha256_bytes(content)
-                pages = len(PdfReader(str(dest)).pages)
-                rec["status"] = "downloaded"
-                rec["bytes"] = len(content)
-                rec["pages"] = pages
-                rec["sha256"] = digest
-                print(
-                    f"[OK] {src.doc_id:18s} | {pages:3d} pages | {len(content):8d} B | sha256={digest[:16]}...",
-                    flush=True,
-                )
+                rec.update(status="downloaded", bytes=len(content), pages=pages, sha256=digest)
+                notify(f"[OK] {src.doc_id:18s} | {pages:3d}p | {len(content):8d} B | sha256={digest[:16]}...")
             except Exception as exc:
-                rec["status"] = f"error: {exc}"
-                rec["bytes"] = 0
-                rec["pages"] = 0
-                rec["sha256"] = ""
-                print(f"[ERR] {src.doc_id:18s} | {exc}", flush=True)
+                rec.update(status=f"error: {exc}", bytes=0, pages=0, sha256="")
+                notify(f"[WARN] {src.doc_id:18s} | {exc}")
             records.append(rec)
 
     report_path = output_dir / "fetch_report.json"
