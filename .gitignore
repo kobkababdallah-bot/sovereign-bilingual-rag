@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .env
 corpus/raw/
+models/
+bin/
+*.sqlite
+*.db
 eval/results/
 *.log
 .DS_Store
