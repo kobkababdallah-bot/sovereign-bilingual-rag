@@ -11,6 +11,7 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     store_backend: str
     embedder: str
+    generator_backend: str
     indexed_chunks: int
 
 
@@ -43,6 +44,7 @@ class IngestResponse(BaseModel):
 
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
+    session_id: str = Field(default="default", min_length=1, max_length=128)
     top_k: int = Field(default=5, ge=1, le=20)
     mode: Literal["hybrid", "dense", "keyword"] = "hybrid"
 
@@ -72,9 +74,15 @@ class ChatResponse(BaseModel):
     refused: bool
     refusal_reason: str | None = None
     language: str
+    session_id: str = "default"
     citations: list[CitationSchema]
     retrieved: list[RetrievedItemSchema]
     injection_blocked: bool
     pii_redacted_types: list[str]
     invalid_citation_ids_dropped: list[str]
     retrieval_mode: str
+    needs_human_review: bool = False
+    hitl_reason: str | None = None
+    generator_backend: str = "extractive"
+    route_trace: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
