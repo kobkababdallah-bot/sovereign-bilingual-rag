@@ -1,9 +1,10 @@
-"""Hybrid dense + keyword retrieval using Reciprocal Rank Fusion (RRF)."""
+"""Hybrid dense + keyword retrieval using weighted Reciprocal Rank Fusion (RRF)."""
 
 from __future__ import annotations
 
 from typing import Literal
 
+from rag.arabic import detect_language
 from rag.embeddings import Embedder
 from rag.models import Chunk, RetrievedItem
 from rag.store import HybridStore
@@ -16,8 +17,10 @@ def reciprocal_rank_fusion(
     keyword_results: list[tuple[Chunk, float]],
     rrf_k: int = 60,
     top_k: int = 5,
+    dense_weight: float = 1.0,
+    keyword_weight: float = 1.0,
 ) -> list[RetrievedItem]:
-    """Fuse dense and keyword ranked lists via Reciprocal Rank Fusion."""
+    """Fuse dense and keyword ranked lists via weighted Reciprocal Rank Fusion."""
     chunks_by_id: dict[str, Chunk] = {}
     rrf_scores: dict[str, float] = {}
     dense_scores: dict[str, float] = {}
@@ -29,13 +32,17 @@ def reciprocal_rank_fusion(
         chunks_by_id[chunk.chunk_id] = chunk
         dense_scores[chunk.chunk_id] = score
         dense_ranks[chunk.chunk_id] = rank
-        rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (1.0 / (rrf_k + rank))
+        rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (
+            dense_weight / (rrf_k + rank)
+        )
 
     for rank, (chunk, score) in enumerate(keyword_results, start=1):
         chunks_by_id[chunk.chunk_id] = chunk
         keyword_scores[chunk.chunk_id] = score
         keyword_ranks[chunk.chunk_id] = rank
-        rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (1.0 / (rrf_k + rank))
+        rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (
+            keyword_weight / (rrf_k + rank)
+        )
 
     fused = [
         RetrievedItem(
@@ -53,19 +60,32 @@ def reciprocal_rank_fusion(
 
 
 class HybridRetriever:
-    """Supports dense-only, keyword-only, and hybrid RRF retrieval for Week 1 ablations."""
+    """Supports dense-only, keyword-only, and weighted/language-aware hybrid RRF retrieval."""
 
-    def __init__(self, store: HybridStore, embedder: Embedder, rrf_k: int = 60) -> None:
+    def __init__(
+        self,
+        store: HybridStore,
+        embedder: Embedder,
+        rrf_k: int = 60,
+        dense_weight: float = 1.0,
+        keyword_weight: float = 1.0,
+        arabic_dense_weight: float | None = None,
+        arabic_keyword_weight: float | None = None,
+    ) -> None:
         self._store = store
         self._embedder = embedder
         self._rrf_k = rrf_k
+        self.dense_weight = dense_weight
+        self.keyword_weight = keyword_weight
+        self.arabic_dense_weight = arabic_dense_weight
+        self.arabic_keyword_weight = arabic_keyword_weight
 
     def retrieve(
         self,
         query: str,
         top_k: int = 5,
         mode: RetrievalMode = "hybrid",
-        candidate_k: int = 20,
+        candidate_k: int = 25,
     ) -> list[RetrievedItem]:
         if mode not in ("hybrid", "dense", "keyword"):
             raise ValueError(f"Unsupported retrieval mode: {mode}")
@@ -104,4 +124,19 @@ class HybridRetriever:
         q_vec = self._embedder.embed_query(query)
         dense = self._store.search_dense(q_vec, top_k=pool_k)
         kw = self._store.search_keyword(query, top_k=pool_k)
-        return reciprocal_rank_fusion(dense, kw, rrf_k=self._rrf_k, top_k=top_k)
+
+        lang = detect_language(query)
+        dw = self.dense_weight
+        kw_w = self.keyword_weight
+        if lang == "ar" and self.arabic_dense_weight is not None and self.arabic_keyword_weight is not None:
+            dw = self.arabic_dense_weight
+            kw_w = self.arabic_keyword_weight
+
+        return reciprocal_rank_fusion(
+            dense,
+            kw,
+            rrf_k=self._rrf_k,
+            top_k=top_k,
+            dense_weight=dw,
+            keyword_weight=kw_w,
+        )

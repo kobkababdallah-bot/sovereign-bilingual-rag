@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Protocol
 
-from rag.arabic import detect_language, tokenize_content_terms
+from rag.arabic import detect_language, strip_regulatory_boilerplate, tokenize_content_terms
 from rag.citations import validate_and_build_citations
 from rag.embeddings import Embedder, get_default_embedder
 from rag.guardrails import inspect_model_output, inspect_user_input
@@ -71,14 +71,32 @@ class SovereignRAGPipeline:
         synthesizer: AnswerSynthesizer | None = None,
         min_dense_score: float = 0.20,
         min_keyword_score: float = 0.40,
+        neural_min_dense_score: float = 0.785,
+        neural_strong_dense_score: float = 0.830,
+        neural_min_keyword_score: float = 5.0,
         rrf_k: int = 60,
+        dense_weight: float = 1.2,
+        keyword_weight: float = 1.0,
+        arabic_dense_weight: float | None = 4.0,
+        arabic_keyword_weight: float | None = 0.25,
     ) -> None:
         self.embedder: Embedder = embedder or get_default_embedder()
         self.store: HybridStore = store or InMemoryHybridStore()
-        self.retriever = HybridRetriever(self.store, self.embedder, rrf_k=rrf_k)
+        self.retriever = HybridRetriever(
+            self.store,
+            self.embedder,
+            rrf_k=rrf_k,
+            dense_weight=dense_weight,
+            keyword_weight=keyword_weight,
+            arabic_dense_weight=arabic_dense_weight,
+            arabic_keyword_weight=arabic_keyword_weight,
+        )
         self.synthesizer: AnswerSynthesizer = synthesizer or ExtractiveGroundedSynthesizer()
         self.min_dense_score = min_dense_score
         self.min_keyword_score = min_keyword_score
+        self.neural_min_dense_score = neural_min_dense_score
+        self.neural_strong_dense_score = neural_strong_dense_score
+        self.neural_min_keyword_score = neural_min_keyword_score
 
     def ingest_path(
         self,
@@ -90,16 +108,40 @@ class SovereignRAGPipeline:
         chunks, reports = ingest_document(path, doc_id=doc_id, chunk_size=chunk_size, overlap=overlap)
         if not chunks:
             return 0, reports
-        vectors = self.embedder.embed_passages([c.text for c in chunks])
+        vectors = self.embedder.embed_passages([strip_regulatory_boilerplate(c.text) for c in chunks])
         inserted = self.store.upsert(chunks, vectors)
         return inserted, reports
+
+    def _is_neural_embedder(self) -> bool:
+        return not self.embedder.name.startswith("local-hash")
 
     def _has_sufficient_evidence(self, query: str, retrieved: list[RetrievedItem]) -> bool:
         if not retrieved:
             return False
-        top = retrieved[0]
         q_terms = set(tokenize_content_terms(query))
         if not q_terms:
+            return False
+
+        top = retrieved[0]
+        max_dense = max(item.dense_score for item in retrieved)
+        max_kw = max(item.keyword_score for item in retrieved)
+        max_overlap = max(
+            len(q_terms.intersection(tokenize_content_terms(item.chunk.normalized_text)))
+            for item in retrieved[:3]
+        )
+
+        # Neural embedders (e.g. multilingual-e5-small) exhibit high cosine anisotropy (~0.78-0.82
+        # even for unrelated queries), so calibrate acceptance on strong cosine OR corroborated
+        # moderate cosine + multi-term lexical overlap.
+        if self._is_neural_embedder():
+            if max_dense >= self.neural_strong_dense_score:
+                return True
+            if (
+                max_dense >= self.neural_min_dense_score
+                and max_overlap >= 2
+                and max_kw >= self.neural_min_keyword_score
+            ):
+                return True
             return False
 
         top_terms = set(tokenize_content_terms(top.chunk.normalized_text))
@@ -112,7 +154,6 @@ class SovereignRAGPipeline:
             return True
         if top.dense_score >= self.min_dense_score and (overlap_ratio >= 0.25 or overlap_count >= 2):
             return True
-        # High neural semantic similarity (e.g., cross-lingual neural embeddings without lexical overlap)
         if top.dense_score >= 0.55:
             return True
         return False

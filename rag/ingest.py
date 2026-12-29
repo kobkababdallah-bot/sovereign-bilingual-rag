@@ -13,6 +13,7 @@ from rag.arabic import (
     inspect_arabic_extraction,
     normalize_arabic_for_search,
     repair_arabic_pdf_text,
+    strip_regulatory_boilerplate,
 )
 from rag.models import Chunk, ExtractionQualityReport, PageExtraction
 
@@ -184,7 +185,7 @@ def ingest_document(
                     language=detect_language(piece),
                     source_path=str(path),
                     text=piece,
-                    normalized_text=normalize_arabic_for_search(piece),
+                    normalized_text=normalize_arabic_for_search(strip_regulatory_boilerplate(piece)),
                     section=current_section,
                     doc_sha256=file_hash,
                 )

@@ -85,6 +85,30 @@ STOPWORDS_AR_EN = frozenset(
 )
 
 
+# Only strip non-semantic PDF classification stamps / watermarks (never document titles)
+_BOILERPLATE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"Document\s+classification\s*:\s*Public", re.IGNORECASE),
+    re.compile(r"Public\s*:?\s*Classification\s+Document", re.IGNORECASE),
+    re.compile(r"TLP\s*:\s*White", re.IGNORECASE),
+    re.compile(r"مقيد\s*[-–]\s*(?:محدود|دودحم)"),
+    re.compile(r"تصنيف\s+الوثيقة\s*:\s*عام"),
+    re.compile(r"إشارة\s+المشاركة\s*:\s*أبيض"),
+    re.compile(r"(?:!\s*){2,}"),
+)
+
+
+def strip_regulatory_boilerplate(text: str) -> str:
+    """Strip repeated PDF running headers/footers for search & embedding representations only.
+
+    Never mutates verbatim chunk.text used for citations or shifts chunk boundaries.
+    """
+    cleaned = text
+    for pattern in _BOILERPLATE_PATTERNS:
+        cleaned = pattern.sub(" ", cleaned)
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    return cleaned or text.strip()
+
+
 def normalize_arabic_for_search(text: str) -> str:
     """Normalize Arabic & Latin text for search indexing only.
 

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections import Counter
+from pathlib import Path
 from typing import Protocol
 
 from rag.arabic import tokenize_content_terms, tokenize_for_search
@@ -49,6 +51,58 @@ class InMemoryHybridStore:
 
     def count(self) -> int:
         return len(self._chunks)
+
+    def save(self, path: Path, embedder_name: str = "") -> None:
+        """Persist chunks and unit-norm vectors to disk for fast local startup."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "embedder_name": embedder_name,
+            "count": len(self._chunks),
+            "items": [
+                {
+                    "chunk": {
+                        "chunk_id": ch.chunk_id,
+                        "doc_id": ch.doc_id,
+                        "page": ch.page,
+                        "language": ch.language,
+                        "source_path": ch.source_path,
+                        "text": ch.text,
+                        "normalized_text": ch.normalized_text,
+                        "section": ch.section,
+                        "doc_sha256": ch.doc_sha256,
+                    },
+                    "embedding": self._embeddings[cid],
+                }
+                for cid, ch in self._chunks.items()
+            ],
+        }
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> tuple["InMemoryHybridStore", str]:
+        """Load persisted chunks and vectors from disk."""
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        store = cls()
+        chunks: list[Chunk] = []
+        vectors: list[list[float]] = []
+        for entry in payload["items"]:
+            c = entry["chunk"]
+            chunks.append(
+                Chunk(
+                    chunk_id=c["chunk_id"],
+                    doc_id=c["doc_id"],
+                    page=int(c["page"]),
+                    language=c["language"],
+                    source_path=c["source_path"],
+                    text=c["text"],
+                    normalized_text=c["normalized_text"],
+                    section=c.get("section", ""),
+                    doc_sha256=c.get("doc_sha256", ""),
+                )
+            )
+            vectors.append([float(v) for v in entry["embedding"]])
+        store.upsert(chunks, vectors)
+        return store, str(payload.get("embedder_name", ""))
 
     def search_dense(self, query_embedding: list[float], top_k: int = 10) -> list[tuple[Chunk, float]]:
         if not self._chunks:
